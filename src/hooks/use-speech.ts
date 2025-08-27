@@ -10,6 +10,21 @@ export const useSpeech = () => {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [transcript, setTranscript] = useState('');
   const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      const getVoices = () => {
+        const availableVoices = window.speechSynthesis.getVoices();
+        if (availableVoices.length > 0) {
+          setVoices(availableVoices);
+        }
+      };
+      getVoices();
+      // Voices are loaded asynchronously
+      window.speechSynthesis.onvoiceschanged = getVoices;
+    }
+  }, []);
 
   useEffect(() => {
     if (!SpeechRecognition) {
@@ -61,20 +76,29 @@ export const useSpeech = () => {
   const speak = useCallback((text: string) => {
     if (typeof window === 'undefined' || !window.speechSynthesis) return;
 
-    // Cancel any ongoing speech
-    if (isSpeaking) {
-      window.speechSynthesis.cancel();
+    const trySpeak = () => {
+        // Cancel any ongoing speech
+        if (window.speechSynthesis.speaking) {
+          window.speechSynthesis.cancel();
+        }
+
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.onstart = () => setIsSpeaking(true);
+        utterance.onend = () => setIsSpeaking(false);
+        utterance.onerror = (e) => {
+          console.error("Speech synthesis error", e);
+          setIsSpeaking(false);
+        };
+        window.speechSynthesis.speak(utterance);
     }
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = (e) => {
-      console.error("Speech synthesis error", e);
-      setIsSpeaking(false);
-    };
-    window.speechSynthesis.speak(utterance);
-  }, [isSpeaking]);
+    if (voices.length > 0) {
+        trySpeak();
+    } else {
+        // Wait a bit for voices to load
+        setTimeout(trySpeak, 100);
+    }
+  }, [voices]);
 
   useEffect(() => {
     // Cleanup on unmount
